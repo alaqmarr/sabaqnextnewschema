@@ -1,0 +1,198 @@
+// schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+//
+// ENUMS
+//
+
+/// Roles a Mumin can have in the system.
+/// Default = MUMIN
+enum Role {
+  MUMIN    // Normal attendee
+  ADMIN    // Super admin, full access
+  MANAGER  // Can manage sabaqs & sessions
+  JANAB    // Preacher / teacher
+}
+
+/// Different levels of Nisaab (study stage).
+enum Nisaab {
+  NISAAB_1
+  NISAAB_2
+  NISAAB_3
+  NISAAB_4
+  NISAAB_5
+  NISAAB_6
+  NISAAB_7
+}
+
+//
+// MODELS
+//
+
+/// Represents a registered user (Mumin).
+/// Each Mumin has a unique ITS Id and can have roles.
+model Mumin {
+  id               String       @id @default(cuid())
+  itsId            String       @unique
+  name             String
+  email            String?      @unique
+  phone            String?      @unique
+  password         String
+  role             Role         @default(MUMIN)
+
+  // Relations
+  registeredAsbaaq Sabaq[]      @relation("MuminRegisteredAsbaaq")
+  assignedAsbaaq   Sabaq[]      @relation("MuminAssignedAsbaaq")
+  attendances      Attendance[]
+  questions        Question[]
+  vocabularies     Vocabulary[]
+  vocabUpvotes     VocabularyUpvote[]
+  questionUpvotes  QuestionUpvote[]
+
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+/// A Sabaq = a teaching program led by a Janab.
+/// Each Sabaq belongs to a Nisaab.
+model Sabaq {
+  id                 String       @id @default(cuid())
+  title              String
+  description        String?
+  nisaab             Nisaab
+
+  // Link to Janab (preacher/teacher)
+  janabId            String
+  janab              Mumin        @relation(fields: [janabId], references: [id])
+
+  // Relations
+  registeredMumineen Mumin[]      @relation("MuminRegisteredAsbaaq")
+  assignedMumineen   Mumin[]      @relation("MuminAssignedAsbaaq")
+  sessions           Session[]
+  questions          Question[]
+  vocabularies       Vocabulary[]
+
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+}
+
+/// A Session = a dated intimation/meeting of a Sabaq.
+model Session {
+  id            String        @id @default(cuid())
+  sabaqId       String
+  sabaq         Sabaq         @relation(fields: [sabaqId], references: [id])
+  date          DateTime
+  location      String?
+  allowLate     Boolean       @default(false) // admin bypass toggle
+
+  // Relations
+  attendances   Attendance[]
+  vocabularies  Vocabulary[]
+  questions     Question[]
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+/// Attendance record of a Mumin for a Session.
+model Attendance {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     Session  @relation(fields: [sessionId], references: [id])
+  muminId     String
+  mumin       Mumin    @relation(fields: [muminId], references: [id])
+  present     Boolean  @default(false)
+  markedAt    DateTime @default(now())
+
+  @@unique([sessionId, muminId]) // one attendance per session per mumin
+}
+
+/// Vocabulary = a term taught in a Sabaq (and optionally in a specific Session).
+/// Always belongs to a Sabaq. May also belong to a Session.
+/// Created by a Mumin. Other Mumineen can upvote it.
+model Vocabulary {
+  id          String     @id @default(cuid())
+  term        String
+
+  // Required: must always belong to a Sabaq
+  sabaqId     String
+  sabaq       Sabaq      @relation(fields: [sabaqId], references: [id])
+
+  // Optional: may also belong to a specific Session
+  sessionId   String?
+  session     Session?   @relation(fields: [sessionId], references: [id])
+
+  // Creator
+  muminId     String
+  mumin       Mumin      @relation(fields: [muminId], references: [id])
+
+  // Upvotes
+  upvotes     VocabularyUpvote[]
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([sabaqId, term])    // unique term per sabaq
+  @@unique([sessionId, term])  // unique term per session
+}
+
+/// Upvotes for Vocabulary.
+model VocabularyUpvote {
+  id           String     @id @default(cuid())
+  vocabularyId String
+  vocabulary   Vocabulary @relation(fields: [vocabularyId], references: [id])
+  muminId      String
+  mumin        Mumin      @relation(fields: [muminId], references: [id])
+
+  createdAt    DateTime   @default(now())
+
+  @@unique([vocabularyId, muminId]) // one upvote per mumin per vocab
+}
+
+/// Question = a doubt raised by a Mumin.
+/// Must belong to a Sabaq. May also belong to a Session.
+/// Can be answered, and other Mumineen can upvote the same question.
+model Question {
+  id         String   @id @default(cuid())
+  content    String
+  answer     String?
+
+  // Always belongs to a Sabaq
+  sabaqId    String
+  sabaq      Sabaq    @relation(fields: [sabaqId], references: [id])
+
+  // Optional: specific Session
+  sessionId  String?
+  session    Session? @relation(fields: [sessionId], references: [id])
+
+  // Creator
+  muminId    String
+  mumin      Mumin    @relation(fields: [muminId], references: [id])
+
+  // Upvotes
+  upvotes    QuestionUpvote[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+/// Upvotes for Questions.
+model QuestionUpvote {
+  id         String    @id @default(cuid())
+  questionId String
+  question   Question  @relation(fields: [questionId], references: [id])
+  muminId    String
+  mumin      Mumin     @relation(fields: [muminId], references: [id])
+
+  createdAt  DateTime  @default(now())
+
+  @@unique([questionId, muminId]) // one upvote per mumin per question
+}
